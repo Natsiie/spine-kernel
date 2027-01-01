@@ -133,4 +133,41 @@ TEST(SpeLayerNormNcTest, SingleChannelZeroEpsilonMatchesUpstream) {
         EXPECT_TRUE(std::isnan(y));
     });
 }
+
+TEST(SpeLayerNormNcTest, LowVarianceConstantRowFallsBackToOrderedMoments) {
+    struct LowVarianceCase {
+        int64_t c;
+        float   value;
+        bool    exact_zero;
+    };
+    // Balanced FP32 tree reduction yields negative variance for these constant rows
+    // with epsilon=1e-5f, whereas ordered reduction produces a positive variance and
+    // finite near-zero (or exact zero) outputs across scalar and RVV VLENs.
+    const LowVarianceCase cases[] = {
+        { 8, 16.6f, true },
+        { 16, 16.11f, true },
+        { 32, 19.56f, true },
+        { 64, 16.11f, false },
+        { 128, 16.11f, false },
+        { 256, 17.96f, false },
+    };
+    for (const auto & tc : cases) {
+        for (int64_t n : { 1, 5 }) {
+            WithKernels<float>([&](auto kernel) {
+                std::vector<float> x(n * tc.c, tc.value), g(tc.c, 1.0f), y(n * tc.c, 77.0f);
+                const int64_t      row_stride = tc.c * static_cast<int64_t>(sizeof(float));
+                kernel(x.data(), 0, row_stride, sizeof(float), g.data(), 0, nullptr, 0, y.data(), 0, row_stride,
+                       sizeof(float), n, tc.c, 1e-5f, nullptr);
+                for (int64_t i = 0; i < n * tc.c; ++i) {
+                    EXPECT_TRUE(std::isfinite(y[i])) << "c=" << tc.c << " n=" << n << " i=" << i;
+                    if (tc.exact_zero) {
+                        EXPECT_FLOAT_EQ(y[i], 0.0f) << "c=" << tc.c << " n=" << n << " i=" << i;
+                    } else {
+                        EXPECT_NEAR(y[i], 0.0f, 2e-3f) << "c=" << tc.c << " n=" << n << " i=" << i;
+                    }
+                }
+            });
+        }
+    }
+}
 }  // namespace
