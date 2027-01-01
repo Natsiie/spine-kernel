@@ -9,6 +9,7 @@
 #include <cstring>
 #include <gtest/gtest.h>
 #include <limits>
+#include <riscv_vector.h>
 #include <vector>
 
 namespace mlir::speir::spekernel {
@@ -426,7 +427,9 @@ TEST(RvvUnaryPrecisionTest, TanhFloatMainLoopTailAndMidShortParity) {
                                                         ref_single.data(), 0, kPatternLen * sizeof(float), 1,
                                                         kPatternLen, &config);
 
-    for (size_t width : { size_t{ 63 }, size_t{ 65 }, size_t{ 127 }, size_t{ 160 }, size_t{ 191 } }) {
+    const size_t        vlmax_m1 = __riscv_vsetvlmax_e32m1();
+    std::vector<size_t> widths{ 63, 65, 127, 160, 191, 2 * vlmax_m1, 6 * vlmax_m1 - 1 };
+    for (size_t width : widths) {
         std::vector<float> in(width), out(width);
         for (size_t i = 0; i < width; ++i) {
             in[i] = pattern[i % kPatternLen];
