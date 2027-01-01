@@ -1264,23 +1264,59 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_leakyrelu(const void * in, void * out,
           "v29", "v30", "v31");
 }
 
+template <typename VecT>
+SPINE_FORCE_INLINE VecT _spe_tanh_f32_eval_vec(
+    VecT x, VecT va9, VecT va7, VecT va5, VecT va3, VecT va1, VecT vb2, VecT vb0, VecT vone, size_t vl) {
+    const auto & c = SpeTanhConstants_RVV;
+    x              = __riscv_vfmax(x, c.LowerRange, vl);
+    x              = __riscv_vfmin(x, c.UpperRange, vl);
+    VecT z         = __riscv_vfmul(x, x, vl);
+
+    VecT p = __riscv_vfadd(__riscv_vfmul(z, c.alpha_13, vl), c.alpha_11, vl);
+    VecT q = __riscv_vfadd(__riscv_vfmul(z, c.beta_6, vl), c.beta_4, vl);
+    p      = __riscv_vfmadd(p, z, va9, vl);
+    q      = __riscv_vfmadd(q, z, vb2, vl);
+    p      = __riscv_vfmadd(p, z, va7, vl);
+    q      = __riscv_vfmadd(q, z, vb0, vl);
+
+    // 7-bit reciprocal estimate + 2 Newton-Raphson residual steps (~24-bit
+    // reciprocal accuracy; final p * r stays within <= 5 ULP of FP64 tanh on
+    // normal floats and <= 4 ULP of the base vfdiv path).
+    VecT r = __riscv_vfrec7(q, vl);
+    p      = __riscv_vfmadd(p, z, va5, vl);
+    VecT e = __riscv_vfnmsac(vone, q, r, vl);
+    p      = __riscv_vfmadd(p, z, va3, vl);
+    r      = __riscv_vfmacc(r, r, e, vl);
+    p      = __riscv_vfmadd(p, z, va1, vl);
+    e      = __riscv_vfnmsub(q, r, vone, vl);
+    p      = __riscv_vfmul(p, x, vl);
+    r      = __riscv_vfmacc(r, r, e, vl);
+
+    return __riscv_vfmul(p, r, vl);
+}
+
 SPINE_FORCE_INLINE void _spe_unary_f32f32_tanh(const void * in, void * out, int64_t size) {
     if (size <= 0) {
         return;
     }
-    const auto * src      = static_cast<const float *>(in);
-    auto *       dst      = static_cast<float *>(out);
-    const auto & c        = SpeTanhConstants_RVV;
-    const size_t vlmax_m1 = __riscv_vsetvlmax_e32m1();
+    const auto *  src      = static_cast<const float *>(in);
+    auto *        dst      = static_cast<float *>(out);
+    const auto &  c        = SpeTanhConstants_RVV;
+    const size_t  vlmax_m1 = __riscv_vsetvlmax_e32m1();
+    const int64_t step4    = static_cast<int64_t>(vlmax_m1) * 4;
 
     // Strict VLA dispatch:
-    // - Wide vector engines (VLMAX(e32m1) >= 16, e.g. VLEN >= 512 / K3 A100):
+    // - Wide vector engines (VLMAX(e32m1) >= 16, e.g. VLEN >= 512 / K3 A100)
+    //   when the row either enters the 4-way unrolled loop (size >= 4 * VLMAX(e32m1))
+    //   or fits in a single e32m1 vector (size <= VLMAX(e32m1)):
     //   4-way unrolled e32m1 (24/32 regs: 8 hoisted constants + 4x4 live streams)
     //   maximizes ILP and hides FMA/vfrec7 latency with zero spills.
-    // - Narrower vector engines (e.g. VLEN = 128/256 / K3 X100):
-    //   e32m2 (24/32 regs: 8x2 hoisted constants + 4x2 live) halves frontend
-    //   instruction issue per element while interleaving P(x^2), Q(x^2), and NR.
-    if (vlmax_m1 >= 16) {
+    // - Narrower vector engines (e.g. VLEN = 128/256 / K3 X100) and mid-short
+    //   wide-core rows (VLMAX(e32m1) < size < 4 * VLMAX(e32m1), e.g. 63 at VLEN=512
+    //   or 64..127 at VLEN=1024):
+    //   e32m2 (24/32 regs: 8x2 hoisted constants + 4x2 live) halves loop iterations
+    //   and frontend issue (1-2 passes instead of 2-4 m1 tail passes).
+    if (vlmax_m1 >= 16 && (size >= step4 || size <= static_cast<int64_t>(vlmax_m1))) {
         const vfloat32m1_t va9  = __riscv_vfmv_v_f_f32m1(c.alpha_9, vlmax_m1);
         const vfloat32m1_t va7  = __riscv_vfmv_v_f_f32m1(c.alpha_7, vlmax_m1);
         const vfloat32m1_t va5  = __riscv_vfmv_v_f_f32m1(c.alpha_5, vlmax_m1);
@@ -1290,8 +1326,7 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_tanh(const void * in, void * out, int6
         const vfloat32m1_t vb0  = __riscv_vfmv_v_f_f32m1(c.beta_0, vlmax_m1);
         const vfloat32m1_t vone = __riscv_vfmv_v_f_f32m1(1.0f, vlmax_m1);
 
-        const int64_t step4 = static_cast<int64_t>(vlmax_m1) * 4;
-        int64_t       rem   = size;
+        int64_t rem = size;
 
         while (rem >= step4) {
             const size_t vl  = vlmax_m1;
@@ -1365,7 +1400,9 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_tanh(const void * in, void * out, int6
             p2 = __riscv_vfmul_vv_f32m1(p2, x2v, vl);
             p3 = __riscv_vfmul_vv_f32m1(p3, x3, vl);
 
-            // Reciprocal estimate (7-bit) + 2 Newton-Raphson iterations -> full FP32 precision
+            // 7-bit reciprocal estimate + 2 Newton-Raphson residual steps (~24-bit
+            // reciprocal accuracy; final p * r stays within <= 5 ULP of FP64 tanh
+            // on normal floats and <= 4 ULP of the base vfdiv path).
             vfloat32m1_t r0 = __riscv_vfrec7_v_f32m1(q0, vl);
             vfloat32m1_t r1 = __riscv_vfrec7_v_f32m1(q1, vl);
             vfloat32m1_t r2 = __riscv_vfrec7_v_f32m1(q2, vl);
@@ -1404,28 +1441,7 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_tanh(const void * in, void * out, int6
         while (rem > 0) {
             const size_t vl = __riscv_vsetvl_e32m1(static_cast<size_t>(rem));
             vfloat32m1_t x  = __riscv_vle32_v_f32m1(src, vl);
-            x               = __riscv_vfmax_vf_f32m1(x, c.LowerRange, vl);
-            x               = __riscv_vfmin_vf_f32m1(x, c.UpperRange, vl);
-            vfloat32m1_t z  = __riscv_vfmul_vv_f32m1(x, x, vl);
-
-            vfloat32m1_t p = __riscv_vfadd_vf_f32m1(__riscv_vfmul_vf_f32m1(z, c.alpha_13, vl), c.alpha_11, vl);
-            vfloat32m1_t q = __riscv_vfadd_vf_f32m1(__riscv_vfmul_vf_f32m1(z, c.beta_6, vl), c.beta_4, vl);
-            p              = __riscv_vfmadd_vv_f32m1(p, z, va9, vl);
-            q              = __riscv_vfmadd_vv_f32m1(q, z, vb2, vl);
-            p              = __riscv_vfmadd_vv_f32m1(p, z, va7, vl);
-            q              = __riscv_vfmadd_vv_f32m1(q, z, vb0, vl);
-
-            vfloat32m1_t r = __riscv_vfrec7_v_f32m1(q, vl);
-            p              = __riscv_vfmadd_vv_f32m1(p, z, va5, vl);
-            vfloat32m1_t e = __riscv_vfnmsac_vv_f32m1(vone, q, r, vl);
-            p              = __riscv_vfmadd_vv_f32m1(p, z, va3, vl);
-            r              = __riscv_vfmacc_vv_f32m1(r, r, e, vl);
-            p              = __riscv_vfmadd_vv_f32m1(p, z, va1, vl);
-            e              = __riscv_vfnmsub_vv_f32m1(q, r, vone, vl);
-            p              = __riscv_vfmul_vv_f32m1(p, x, vl);
-            r              = __riscv_vfmacc_vv_f32m1(r, r, e, vl);
-
-            __riscv_vse32_v_f32m1(dst, __riscv_vfmul_vv_f32m1(p, r, vl), vl);
+            __riscv_vse32_v_f32m1(dst, _spe_tanh_f32_eval_vec(x, va9, va7, va5, va3, va1, vb2, vb0, vone, vl), vl);
             src += vl;
             dst += vl;
             rem -= static_cast<int64_t>(vl);
@@ -1445,28 +1461,7 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_tanh(const void * in, void * out, int6
         while (rem > 0) {
             const size_t vl = __riscv_vsetvl_e32m2(static_cast<size_t>(rem));
             vfloat32m2_t x  = __riscv_vle32_v_f32m2(src, vl);
-            x               = __riscv_vfmax_vf_f32m2(x, c.LowerRange, vl);
-            x               = __riscv_vfmin_vf_f32m2(x, c.UpperRange, vl);
-            vfloat32m2_t z  = __riscv_vfmul_vv_f32m2(x, x, vl);
-
-            vfloat32m2_t p = __riscv_vfadd_vf_f32m2(__riscv_vfmul_vf_f32m2(z, c.alpha_13, vl), c.alpha_11, vl);
-            vfloat32m2_t q = __riscv_vfadd_vf_f32m2(__riscv_vfmul_vf_f32m2(z, c.beta_6, vl), c.beta_4, vl);
-            p              = __riscv_vfmadd_vv_f32m2(p, z, va9, vl);
-            q              = __riscv_vfmadd_vv_f32m2(q, z, vb2, vl);
-            p              = __riscv_vfmadd_vv_f32m2(p, z, va7, vl);
-            q              = __riscv_vfmadd_vv_f32m2(q, z, vb0, vl);
-
-            vfloat32m2_t r = __riscv_vfrec7_v_f32m2(q, vl);
-            p              = __riscv_vfmadd_vv_f32m2(p, z, va5, vl);
-            vfloat32m2_t e = __riscv_vfnmsac_vv_f32m2(vone, q, r, vl);
-            p              = __riscv_vfmadd_vv_f32m2(p, z, va3, vl);
-            r              = __riscv_vfmacc_vv_f32m2(r, r, e, vl);
-            p              = __riscv_vfmadd_vv_f32m2(p, z, va1, vl);
-            e              = __riscv_vfnmsub_vv_f32m2(q, r, vone, vl);
-            p              = __riscv_vfmul_vv_f32m2(p, x, vl);
-            r              = __riscv_vfmacc_vv_f32m2(r, r, e, vl);
-
-            __riscv_vse32_v_f32m2(dst, __riscv_vfmul_vv_f32m2(p, r, vl), vl);
+            __riscv_vse32_v_f32m2(dst, _spe_tanh_f32_eval_vec(x, va9, va7, va5, va3, va1, vb2, vb0, vone, vl), vl);
             src += vl;
             dst += vl;
             rem -= static_cast<int64_t>(vl);
