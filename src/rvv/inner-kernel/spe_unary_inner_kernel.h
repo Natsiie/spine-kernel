@@ -1265,8 +1265,16 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_leakyrelu(const void * in, void * out,
 }
 
 template <typename VecT>
-SPINE_FORCE_INLINE VecT _spe_tanh_f32_eval_vec(
-    VecT x, VecT va9, VecT va7, VecT va5, VecT va3, VecT va1, VecT vb2, VecT vb0, VecT vone, size_t vl) {
+SPINE_FORCE_INLINE VecT _spe_tanh_f32_eval_vec(VecT   x,
+                                               VecT   va9,
+                                               VecT   va7,
+                                               VecT   va5,
+                                               VecT   va3,
+                                               VecT   va1,
+                                               VecT   vb2,
+                                               VecT   vb0,
+                                               VecT   vone,
+                                               size_t vl) {
     const auto & c = SpeTanhConstants_RVV;
     x              = __riscv_vfmax(x, c.LowerRange, vl);
     x              = __riscv_vfmin(x, c.UpperRange, vl);
@@ -1283,7 +1291,8 @@ SPINE_FORCE_INLINE VecT _spe_tanh_f32_eval_vec(
     // reciprocal accuracy in RNE rounding). On finite inputs with |x| >= 1e-6
     // (swept across [-9.5, 9.5]), final p * r stays within <= 5 ULP of FP64
     // tanh and <= 4 ULP of the base vfdiv rational path; sub-1e-6 tiny normals
-    // (e.g. FLT_MIN) retain exact bitwise parity with the base rational ratio.
+    // stay within <= 1 ULP of the base rational ratio (bitwise identical at
+    // +/-FLT_MIN).
     VecT r = __riscv_vfrec7(q, vl);
     p      = __riscv_vfmadd(p, z, va5, vl);
     VecT e = __riscv_vfnmsac(vone, q, r, vl);
@@ -1404,8 +1413,9 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_tanh(const void * in, void * out, int6
 
             // 7-bit reciprocal estimate + 2 Newton-Raphson residual steps (~24-bit
             // reciprocal accuracy in RNE rounding; <= 5 ULP of FP64 tanh for
-            // |x| >= 1e-6 and <= 4 ULP of the base vfdiv rational path, with
-            // exact bitwise parity against base on tiny sub-1e-6 normals).
+            // |x| >= 1e-6 and <= 4 ULP of the base vfdiv rational path, while
+            // sub-1e-6 tiny normals stay within <= 1 ULP of base and match
+            // bitwise at +/-FLT_MIN).
             vfloat32m1_t r0 = __riscv_vfrec7_v_f32m1(q0, vl);
             vfloat32m1_t r1 = __riscv_vfrec7_v_f32m1(q1, vl);
             vfloat32m1_t r2 = __riscv_vfrec7_v_f32m1(q2, vl);

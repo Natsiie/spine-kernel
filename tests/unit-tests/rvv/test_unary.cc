@@ -351,7 +351,7 @@ TEST(RvvUnaryPrecisionTest, TanhFloatBoundaryWidthsPaddedRowsAndInPlace) {
         }
 
         for (bool inplace : { false, true }) {
-            std::vector<float> in_buf  = orig_in;
+            std::vector<float> in_buf = orig_in;
             std::vector<float> out_buf(out_buf_len, sentinel);
             auto &             dst_buf = inplace ? in_buf : out_buf;
             const size_t       dst_off = inplace ? in_offset : out_offset;
@@ -407,15 +407,27 @@ TEST(RvvUnaryPrecisionTest, TanhFloatBoundaryWidthsPaddedRowsAndInPlace) {
 }
 
 TEST(RvvUnaryPrecisionTest, TanhFloatMainLoopTailAndMidShortParity) {
-    // Repeat the same 32-element pattern across main loop (4-way m1), tail (m1),
-    // and mid-short/narrow (m2) widths to verify bit-exact parity across all paths.
+    // Repeat a 32-element pattern containing all 9 special/exceptional inputs
+    // plus an ordinary sweep across main loop (4-way m1), tail (m1), and
+    // mid-short/narrow (m2) widths to verify bit-exact parity across all paths.
     constexpr size_t   kPatternLen = 32;
+    const float        inf         = std::numeric_limits<float>::infinity();
+    const float        qnan        = std::numeric_limits<float>::quiet_NaN();
+    const float        dmin        = std::numeric_limits<float>::denorm_min();
+    const float        fmin        = std::numeric_limits<float>::min();
     std::vector<float> pattern(kPatternLen);
     for (size_t i = 0; i < kPatternLen; ++i) {
         pattern[i] = -9.5f + static_cast<float>(i) * (19.0f / static_cast<float>(kPatternLen - 1));
     }
     pattern[0]  = 0.0f;
     pattern[1]  = -0.0f;
+    pattern[2]  = dmin;
+    pattern[3]  = -dmin;
+    pattern[4]  = fmin;
+    pattern[5]  = -fmin;
+    pattern[6]  = inf;
+    pattern[7]  = -inf;
+    pattern[8]  = qnan;
     pattern[15] = -9.0f;
     pattern[16] = 9.0f;
 
