@@ -140,14 +140,15 @@ TEST(SpeLayerNormNcTest, LowVarianceConstantRowFallsBackToOrderedMoments) {
         float   value;
         bool    exact_zero;
     };
+
     // Balanced FP32 tree reduction yields negative variance for these constant rows
     // with epsilon=1e-5f, whereas ordered reduction produces a positive variance and
     // finite near-zero (or exact zero) outputs across scalar and RVV VLENs.
     const LowVarianceCase cases[] = {
-        { 8, 16.6f, true },
-        { 16, 16.11f, true },
-        { 32, 19.56f, true },
-        { 64, 16.11f, false },
+        { 8,   16.6f,  true  },
+        { 16,  16.11f, true  },
+        { 32,  19.56f, true  },
+        { 64,  16.11f, false },
         { 128, 16.11f, false },
         { 256, 17.96f, false },
     };

@@ -182,9 +182,11 @@ template <int Lmul> static inline auto LoadF32(const float * ptr, size_t vl) {
 static inline void StoreF32(float * ptr, vfloat32m1_t v, size_t vl) {
     __riscv_vse32_v_f32m1(ptr, v, vl);
 }
+
 static inline void StoreF32(float * ptr, vfloat32m2_t v, size_t vl) {
     __riscv_vse32_v_f32m2(ptr, v, vl);
 }
+
 static inline void StoreF32(float * ptr, vfloat32m4_t v, size_t vl) {
     __riscv_vse32_v_f32m4(ptr, v, vl);
 }
@@ -192,9 +194,11 @@ static inline void StoreF32(float * ptr, vfloat32m4_t v, size_t vl) {
 static inline vfloat32m1_t SquareF32(vfloat32m1_t x, size_t vl) {
     return __riscv_vfmul_vv_f32m1(x, x, vl);
 }
+
 static inline vfloat32m2_t SquareF32(vfloat32m2_t x, size_t vl) {
     return __riscv_vfmul_vv_f32m2(x, x, vl);
 }
+
 static inline vfloat32m4_t SquareF32(vfloat32m4_t x, size_t vl) {
     return __riscv_vfmul_vv_f32m4(x, x, vl);
 }
@@ -202,9 +206,11 @@ static inline vfloat32m4_t SquareF32(vfloat32m4_t x, size_t vl) {
 static inline float ReduceUSumF32(vfloat32m1_t v, vfloat32m1_t vzero, size_t vl) {
     return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(v, vzero, vl));
 }
+
 static inline float ReduceUSumF32(vfloat32m2_t v, vfloat32m1_t vzero, size_t vl) {
     return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(v, vzero, vl));
 }
+
 static inline float ReduceUSumF32(vfloat32m4_t v, vfloat32m1_t vzero, size_t vl) {
     return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(v, vzero, vl));
 }
@@ -212,16 +218,21 @@ static inline float ReduceUSumF32(vfloat32m4_t v, vfloat32m1_t vzero, size_t vl)
 static inline float ReduceOSumF32(vfloat32m1_t v, vfloat32m1_t vzero, size_t vl) {
     return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(v, vzero, vl));
 }
+
 static inline float ReduceOSumF32(vfloat32m2_t v, vfloat32m1_t vzero, size_t vl) {
     return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(v, vzero, vl));
 }
+
 static inline float ReduceOSumF32(vfloat32m4_t v, vfloat32m1_t vzero, size_t vl) {
     return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(v, vzero, vl));
 }
 
 template <bool HasBeta>
-static inline vfloat32m1_t ApplyNormAffineF32(
-    vfloat32m1_t x, const NormStatistics & st, vfloat32m1_t vgamma, vfloat32m1_t vbeta, size_t vl) {
+static inline vfloat32m1_t ApplyNormAffineF32(vfloat32m1_t           x,
+                                              const NormStatistics & st,
+                                              vfloat32m1_t           vgamma,
+                                              vfloat32m1_t           vbeta,
+                                              size_t                 vl) {
     x = __riscv_vfmul_vf_f32m1(__riscv_vfsub_vf_f32m1(x, st.mean, vl), st.normalizer, vl);
     if constexpr (HasBeta) {
         return __riscv_vfmadd_vv_f32m1(x, vgamma, vbeta, vl);
@@ -231,8 +242,11 @@ static inline vfloat32m1_t ApplyNormAffineF32(
 }
 
 template <bool HasBeta>
-static inline vfloat32m2_t ApplyNormAffineF32(
-    vfloat32m2_t x, const NormStatistics & st, vfloat32m2_t vgamma, vfloat32m2_t vbeta, size_t vl) {
+static inline vfloat32m2_t ApplyNormAffineF32(vfloat32m2_t           x,
+                                              const NormStatistics & st,
+                                              vfloat32m2_t           vgamma,
+                                              vfloat32m2_t           vbeta,
+                                              size_t                 vl) {
     x = __riscv_vfmul_vf_f32m2(__riscv_vfsub_vf_f32m2(x, st.mean, vl), st.normalizer, vl);
     if constexpr (HasBeta) {
         return __riscv_vfmadd_vv_f32m2(x, vgamma, vbeta, vl);
@@ -242,8 +256,11 @@ static inline vfloat32m2_t ApplyNormAffineF32(
 }
 
 template <bool HasBeta>
-static inline vfloat32m4_t ApplyNormAffineF32(
-    vfloat32m4_t x, const NormStatistics & st, vfloat32m4_t vgamma, vfloat32m4_t vbeta, size_t vl) {
+static inline vfloat32m4_t ApplyNormAffineF32(vfloat32m4_t           x,
+                                              const NormStatistics & st,
+                                              vfloat32m4_t           vgamma,
+                                              vfloat32m4_t           vbeta,
+                                              size_t                 vl) {
     x = __riscv_vfmul_vf_f32m4(__riscv_vfsub_vf_f32m4(x, st.mean, vl), st.normalizer, vl);
     if constexpr (HasBeta) {
         return __riscv_vfmadd_vv_f32m4(x, vgamma, vbeta, vl);
@@ -253,24 +270,25 @@ static inline vfloat32m4_t ApplyNormAffineF32(
 }
 
 template <typename VecT>
-static inline NormStatistics LayerMomentStatsF32(
-    float        sum,
-    float        sq,
-    VecT         sum_vec,
-    VecT         sq_vec,
-    vfloat32m1_t vzero,
-    size_t       vl,
-    float        inv_c,
-    float        epsilon,
-    double       cancel_scale) {
+static inline NormStatistics LayerMomentStatsF32(float        sum,
+                                                 float        sq,
+                                                 VecT         sum_vec,
+                                                 VecT         sq_vec,
+                                                 vfloat32m1_t vzero,
+                                                 size_t       vl,
+                                                 float        inv_c,
+                                                 float        epsilon,
+                                                 double       cancel_scale) {
     float        mean        = sum * inv_c;
     float        square_mean = sq * inv_c;
     const double raw_var     = static_cast<double>(square_mean) - static_cast<double>(mean) * mean;
     double       var         = raw_var + epsilon;
     // Higham summation error between vfredusum and vfredosum across `vl` reduced
-    // lanes scales as O(vl * 2^-24) * square_mean. Fall back to ordered moments
-    // whenever raw_var < 0 or var is not well above that cancellation bound
-    // (which also catches var <= 0 and NaN).
+    // lanes scales as O(vl * 2^-24) * square_mean. Using a 256x safety margin
+    // (cancel_scale = (vl + 16) * 2^-16), fall back to ordered moments whenever
+    // raw_var < 0 or var is not well above that cancellation bound (which also
+    // catches var <= 0 and NaN) without triggering retries on ordinary shifted
+    // activations.
     if (__builtin_expect(!(raw_var >= 0.0) || !(var > static_cast<double>(square_mean) * cancel_scale), 0)) {
         mean        = ReduceOSumF32(sum_vec, vzero, vl) * inv_c;
         square_mean = ReduceOSumF32(sq_vec, vzero, vl) * inv_c;
@@ -281,12 +299,11 @@ static inline NormStatistics LayerMomentStatsF32(
 
 // Strict VLA Tier 1 (Lmul=1, 11/32 regs) & Tier 2 (Lmul=2, 21/32 regs):
 // 4-row single-pass register-resident kernel (0 spills).
-template <int Lmul, bool HasBeta>
-static void LayerNormF32Resident4Row(const NormArgs & args, size_t vl) {
+template <int Lmul, bool HasBeta> static void LayerNormF32Resident4Row(const NormArgs & args, size_t vl) {
     const float  inv_c        = 1.0f / static_cast<float>(args.c);
-    const double cancel_scale = static_cast<double>(vl + 16) * 0x1p-12;
+    const double cancel_scale = static_cast<double>(vl + 16) * 0x1p-16;
     const auto   vgamma       = LoadF32<Lmul>(static_cast<const float *>(args.gamma), vl);
-    auto        vbeta  = vgamma;
+    auto         vbeta        = vgamma;
     if constexpr (HasBeta) {
         vbeta = LoadF32<Lmul>(static_cast<const float *>(args.beta), vl);
     }
@@ -342,12 +359,11 @@ static void LayerNormF32Resident4Row(const NormArgs & args, size_t vl) {
 
 // Strict VLA Tier 3 (c <= VLMAX(e32m4)): 2-row single-pass register-resident
 // Register budget: vg(4) + vb(4) + vzero(1) + x0..x1(8) + sq0..sq1(8) = 25 / 32 regs (0 spills).
-template <bool HasBeta>
-static void LayerNormF32Tier3M4(const NormArgs & args, size_t vl) {
+template <bool HasBeta> static void LayerNormF32Tier3M4(const NormArgs & args, size_t vl) {
     const float        inv_c        = 1.0f / static_cast<float>(args.c);
-    const double       cancel_scale = static_cast<double>(vl + 16) * 0x1p-12;
+    const double       cancel_scale = static_cast<double>(vl + 16) * 0x1p-16;
     const vfloat32m4_t vgamma       = LoadF32<4>(static_cast<const float *>(args.gamma), vl);
-    vfloat32m4_t       vbeta  = vgamma;
+    vfloat32m4_t       vbeta        = vgamma;
     if constexpr (HasBeta) {
         vbeta = LoadF32<4>(static_cast<const float *>(args.beta), vl);
     }
@@ -386,14 +402,13 @@ static void LayerNormF32Tier3M4(const NormArgs & args, size_t vl) {
 }
 
 // Strict VLA Tier 4 (c > VLMAX(e32m4)): 2-row tiled fallback using vfredusum + vfmadd + fsqrt.d
-template <bool HasBeta>
-static void LayerNormF32Tier4Wide(const NormArgs & args) {
+template <bool HasBeta> static void LayerNormF32Tier4Wide(const NormArgs & args) {
     const float        inv_c        = 1.0f / static_cast<float>(args.c);
     const size_t       max_vl       = __riscv_vsetvlmax_e32m4();
-    const double       cancel_scale = static_cast<double>(max_vl + 16) * 0x1p-12;
+    const double       cancel_scale = static_cast<double>(max_vl + 16) * 0x1p-16;
     const vfloat32m1_t vzero        = __riscv_vfmv_s_f_f32m1(0.0f, 1);
-    const auto *       gamma  = static_cast<const float *>(args.gamma);
-    const auto *       beta   = static_cast<const float *>(args.beta);
+    const auto *       gamma        = static_cast<const float *>(args.gamma);
+    const auto *       beta         = static_cast<const float *>(args.beta);
 
     int64_t row = 0;
     for (; row + 1 < args.n; row += 2) {
@@ -478,19 +493,31 @@ static void RunLayerNormF32Contiguous(const NormArgs & args) {
 
     if (c <= vlmax_m1) {
         const size_t vl = __riscv_vsetvl_e32m1(c);
-        if (has_beta) LayerNormF32Resident4Row<1, true>(args, vl);
-        else          LayerNormF32Resident4Row<1, false>(args, vl);
+        if (has_beta) {
+            LayerNormF32Resident4Row<1, true>(args, vl);
+        } else {
+            LayerNormF32Resident4Row<1, false>(args, vl);
+        }
     } else if (c <= vlmax_m2) {
         const size_t vl = __riscv_vsetvl_e32m2(c);
-        if (has_beta) LayerNormF32Resident4Row<2, true>(args, vl);
-        else          LayerNormF32Resident4Row<2, false>(args, vl);
+        if (has_beta) {
+            LayerNormF32Resident4Row<2, true>(args, vl);
+        } else {
+            LayerNormF32Resident4Row<2, false>(args, vl);
+        }
     } else if (c <= vlmax_m4) {
         const size_t vl = __riscv_vsetvl_e32m4(c);
-        if (has_beta) LayerNormF32Tier3M4<true>(args, vl);
-        else          LayerNormF32Tier3M4<false>(args, vl);
+        if (has_beta) {
+            LayerNormF32Tier3M4<true>(args, vl);
+        } else {
+            LayerNormF32Tier3M4<false>(args, vl);
+        }
     } else {
-        if (has_beta) LayerNormF32Tier4Wide<true>(args);
-        else          LayerNormF32Tier4Wide<false>(args);
+        if (has_beta) {
+            LayerNormF32Tier4Wide<true>(args);
+        } else {
+            LayerNormF32Tier4Wide<false>(args);
+        }
     }
 }
 
