@@ -170,4 +170,32 @@ TEST(SpeLayerNormNcTest, LowVarianceConstantRowFallsBackToOrderedMoments) {
         }
     }
 }
+
+TEST(SpeLayerNormNcTest, LowVarianceAlternatingRowFallsBackOnNegativeRawVariance) {
+    // Balanced FP32 tree reduction produces raw_var = -9.9957e-6; adding epsilon=1e-5f
+    // yields a tiny positive var (4.33e-9) that amplifies outputs to +/-45.58 unless
+    // the fallback checks the unregularized moment difference before epsilon.
+    const int64_t c          = 8;
+    const int64_t row_stride = c * static_cast<int64_t>(sizeof(float));
+    for (int64_t n : { 1, 5 }) {
+        std::vector<float> x(n * c), g(c, 1.0f), expected(n * c, 77.0f);
+        for (int64_t i = 0; i < n * c; ++i) {
+            x[i] = (i % 2) ? 31.15f : 31.144f;
+        }
+        mlir::speir::spekernel::scalar::spe_layernorm_nc<float>(x.data(), 0, row_stride, sizeof(float), g.data(), 0,
+                                                                nullptr, 0, expected.data(), 0, row_stride,
+                                                                sizeof(float), n, c, 1e-5f, nullptr);
+        for (int64_t i = 0; i < n * c; ++i) {
+            EXPECT_NEAR(expected[i], (i % 2) ? 0.39493462f : -0.39443281f, 1e-5f);
+        }
+        WithKernels<float>([&](auto kernel) {
+            std::vector<float> y(n * c, 77.0f);
+            kernel(x.data(), 0, row_stride, sizeof(float), g.data(), 0, nullptr, 0, y.data(), 0, row_stride,
+                   sizeof(float), n, c, 1e-5f, nullptr);
+            for (int64_t i = 0; i < n * c; ++i) {
+                EXPECT_FLOAT_EQ(y[i], expected[i]) << "n=" << n << " i=" << i;
+            }
+        });
+    }
+}
 }  // namespace

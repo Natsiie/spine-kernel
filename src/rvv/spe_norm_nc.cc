@@ -165,236 +165,167 @@ void LayerRows(const NormArgs & args, int64_t row) {
 
 static inline double FastSqrtD(double x) {
     double r;
-    __asm__("fsqrt.d %0, %1" : "=f"(r) : "f"(x));
+    asm("fsqrt.d                %0, %1                            \n\t" : "=f"(r) : "f"(x));
     return r;
 }
 
-struct LayerMomentsF32 {
-    float sum;
-    float sq;
-};
+template <int Lmul> static inline auto LoadF32(const float * ptr, size_t vl) {
+    if constexpr (Lmul == 1) {
+        return __riscv_vle32_v_f32m1(ptr, vl);
+    } else if constexpr (Lmul == 2) {
+        return __riscv_vle32_v_f32m2(ptr, vl);
+    } else {
+        return __riscv_vle32_v_f32m4(ptr, vl);
+    }
+}
 
-template <typename OrderedReduceFn>
+static inline void StoreF32(float * ptr, vfloat32m1_t v, size_t vl) {
+    __riscv_vse32_v_f32m1(ptr, v, vl);
+}
+static inline void StoreF32(float * ptr, vfloat32m2_t v, size_t vl) {
+    __riscv_vse32_v_f32m2(ptr, v, vl);
+}
+static inline void StoreF32(float * ptr, vfloat32m4_t v, size_t vl) {
+    __riscv_vse32_v_f32m4(ptr, v, vl);
+}
+
+static inline vfloat32m1_t SquareF32(vfloat32m1_t x, size_t vl) {
+    return __riscv_vfmul_vv_f32m1(x, x, vl);
+}
+static inline vfloat32m2_t SquareF32(vfloat32m2_t x, size_t vl) {
+    return __riscv_vfmul_vv_f32m2(x, x, vl);
+}
+static inline vfloat32m4_t SquareF32(vfloat32m4_t x, size_t vl) {
+    return __riscv_vfmul_vv_f32m4(x, x, vl);
+}
+
+static inline float ReduceUSumF32(vfloat32m1_t v, vfloat32m1_t vzero, size_t vl) {
+    return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(v, vzero, vl));
+}
+static inline float ReduceUSumF32(vfloat32m2_t v, vfloat32m1_t vzero, size_t vl) {
+    return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(v, vzero, vl));
+}
+static inline float ReduceUSumF32(vfloat32m4_t v, vfloat32m1_t vzero, size_t vl) {
+    return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(v, vzero, vl));
+}
+
+static inline float ReduceOSumF32(vfloat32m1_t v, vfloat32m1_t vzero, size_t vl) {
+    return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(v, vzero, vl));
+}
+static inline float ReduceOSumF32(vfloat32m2_t v, vfloat32m1_t vzero, size_t vl) {
+    return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(v, vzero, vl));
+}
+static inline float ReduceOSumF32(vfloat32m4_t v, vfloat32m1_t vzero, size_t vl) {
+    return __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(v, vzero, vl));
+}
+
+template <bool HasBeta>
+static inline vfloat32m1_t ApplyNormAffineF32(
+    vfloat32m1_t x, const NormStatistics & st, vfloat32m1_t vgamma, vfloat32m1_t vbeta, size_t vl) {
+    x = __riscv_vfmul_vf_f32m1(__riscv_vfsub_vf_f32m1(x, st.mean, vl), st.normalizer, vl);
+    if constexpr (HasBeta) {
+        return __riscv_vfmadd_vv_f32m1(x, vgamma, vbeta, vl);
+    } else {
+        return __riscv_vfmul_vv_f32m1(x, vgamma, vl);
+    }
+}
+
+template <bool HasBeta>
+static inline vfloat32m2_t ApplyNormAffineF32(
+    vfloat32m2_t x, const NormStatistics & st, vfloat32m2_t vgamma, vfloat32m2_t vbeta, size_t vl) {
+    x = __riscv_vfmul_vf_f32m2(__riscv_vfsub_vf_f32m2(x, st.mean, vl), st.normalizer, vl);
+    if constexpr (HasBeta) {
+        return __riscv_vfmadd_vv_f32m2(x, vgamma, vbeta, vl);
+    } else {
+        return __riscv_vfmul_vv_f32m2(x, vgamma, vl);
+    }
+}
+
+template <bool HasBeta>
+static inline vfloat32m4_t ApplyNormAffineF32(
+    vfloat32m4_t x, const NormStatistics & st, vfloat32m4_t vgamma, vfloat32m4_t vbeta, size_t vl) {
+    x = __riscv_vfmul_vf_f32m4(__riscv_vfsub_vf_f32m4(x, st.mean, vl), st.normalizer, vl);
+    if constexpr (HasBeta) {
+        return __riscv_vfmadd_vv_f32m4(x, vgamma, vbeta, vl);
+    } else {
+        return __riscv_vfmul_vv_f32m4(x, vgamma, vl);
+    }
+}
+
+template <typename VecT>
 static inline NormStatistics LayerMomentStatsF32(
-    float sum, float sq, float inv_c, float epsilon, OrderedReduceFn && ordered_reduce) {
+    float sum, float sq, VecT sum_vec, VecT sq_vec, vfloat32m1_t vzero, size_t vl, float inv_c, float epsilon) {
     float  mean        = sum * inv_c;
     float  square_mean = sq * inv_c;
-    double var         = static_cast<double>(square_mean) - static_cast<double>(mean) * mean + epsilon;
-    if (__builtin_expect(!(var > 0.0), 0)) {
-        const LayerMomentsF32 ordered = ordered_reduce();
-        mean                          = ordered.sum * inv_c;
-        square_mean                   = ordered.sq * inv_c;
-        var = static_cast<double>(square_mean) - static_cast<double>(mean) * mean + epsilon;
+    double raw_var     = static_cast<double>(square_mean) - static_cast<double>(mean) * mean;
+    double var         = raw_var + epsilon;
+    // Check unregularized moment difference before epsilon so near-cancellation
+    // cannot hide a negative raw variance behind a tiny positive var.
+    if (__builtin_expect(!(raw_var >= 0.0) || !(var > 0.0), 0)) {
+        mean        = ReduceOSumF32(sum_vec, vzero, vl) * inv_c;
+        square_mean = ReduceOSumF32(sq_vec, vzero, vl) * inv_c;
+        var         = static_cast<double>(square_mean) - static_cast<double>(mean) * mean + epsilon;
     }
     return { mean, static_cast<float>(1.0 / FastSqrtD(var)) };
 }
 
-// Strict VLA Tier 1 (c <= VLMAX(e32m1)): 4-row single-pass register-resident
-// Register budget: vg(1) + vb(1) + vzero(1) + x0..x3(4) + sq0..sq3(4) = 11 / 32 regs (0 spills).
-template <bool HasBeta>
-static void LayerNormF32Tier1M1(const NormArgs & args, size_t vl) {
-    const float        inv_c  = 1.0f / static_cast<float>(args.c);
-    const vfloat32m1_t vgamma = __riscv_vle32_v_f32m1(static_cast<const float *>(args.gamma), vl);
-    vfloat32m1_t       vbeta{};
+// Strict VLA Tier 1 (Lmul=1, 11/32 regs) & Tier 2 (Lmul=2, 21/32 regs):
+// 4-row single-pass register-resident kernel (0 spills).
+template <int Lmul, bool HasBeta>
+static void LayerNormF32Resident4Row(const NormArgs & args, size_t vl) {
+    const float inv_c  = 1.0f / static_cast<float>(args.c);
+    const auto  vgamma = LoadF32<Lmul>(static_cast<const float *>(args.gamma), vl);
+    auto        vbeta  = vgamma;
     if constexpr (HasBeta) {
-        vbeta = __riscv_vle32_v_f32m1(static_cast<const float *>(args.beta), vl);
+        vbeta = LoadF32<Lmul>(static_cast<const float *>(args.beta), vl);
     }
     const vfloat32m1_t vzero = __riscv_vfmv_s_f_f32m1(0.0f, 1);
 
     int64_t row = 0;
     for (; row + 3 < args.n; row += 4) {
-        const auto * in0 = reinterpret_cast<const float *>(args.input.Row(row));
-        const auto * in1 = reinterpret_cast<const float *>(args.input.Row(row + 1));
-        const auto * in2 = reinterpret_cast<const float *>(args.input.Row(row + 2));
-        const auto * in3 = reinterpret_cast<const float *>(args.input.Row(row + 3));
+        auto x0 = LoadF32<Lmul>(reinterpret_cast<const float *>(args.input.Row(row)), vl);
+        auto x1 = LoadF32<Lmul>(reinterpret_cast<const float *>(args.input.Row(row + 1)), vl);
+        auto x2 = LoadF32<Lmul>(reinterpret_cast<const float *>(args.input.Row(row + 2)), vl);
+        auto x3 = LoadF32<Lmul>(reinterpret_cast<const float *>(args.input.Row(row + 3)), vl);
 
-        vfloat32m1_t x0 = __riscv_vle32_v_f32m1(in0, vl);
-        vfloat32m1_t x1 = __riscv_vle32_v_f32m1(in1, vl);
-        vfloat32m1_t x2 = __riscv_vle32_v_f32m1(in2, vl);
-        vfloat32m1_t x3 = __riscv_vle32_v_f32m1(in3, vl);
+        auto sq0 = SquareF32(x0, vl);
+        auto sq1 = SquareF32(x1, vl);
+        auto sq2 = SquareF32(x2, vl);
+        auto sq3 = SquareF32(x3, vl);
 
-        vfloat32m1_t sq0 = __riscv_vfmul_vv_f32m1(x0, x0, vl);
-        vfloat32m1_t sq1 = __riscv_vfmul_vv_f32m1(x1, x1, vl);
-        vfloat32m1_t sq2 = __riscv_vfmul_vv_f32m1(x2, x2, vl);
-        vfloat32m1_t sq3 = __riscv_vfmul_vv_f32m1(x3, x3, vl);
+        const float s0 = ReduceUSumF32(x0, vzero, vl);
+        const float s1 = ReduceUSumF32(x1, vzero, vl);
+        const float s2 = ReduceUSumF32(x2, vzero, vl);
+        const float s3 = ReduceUSumF32(x3, vzero, vl);
 
-        const float s0 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(x0, vzero, vl));
-        const float s1 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(x1, vzero, vl));
-        const float s2 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(x2, vzero, vl));
-        const float s3 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(x3, vzero, vl));
+        const float q0 = ReduceUSumF32(sq0, vzero, vl);
+        const float q1 = ReduceUSumF32(sq1, vzero, vl);
+        const float q2 = ReduceUSumF32(sq2, vzero, vl);
+        const float q3 = ReduceUSumF32(sq3, vzero, vl);
 
-        const float q0 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(sq0, vzero, vl));
-        const float q1 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(sq1, vzero, vl));
-        const float q2 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(sq2, vzero, vl));
-        const float q3 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(sq3, vzero, vl));
+        const auto st0 = LayerMomentStatsF32(s0, q0, x0, sq0, vzero, vl, inv_c, args.epsilon);
+        const auto st1 = LayerMomentStatsF32(s1, q1, x1, sq1, vzero, vl, inv_c, args.epsilon);
+        const auto st2 = LayerMomentStatsF32(s2, q2, x2, sq2, vzero, vl, inv_c, args.epsilon);
+        const auto st3 = LayerMomentStatsF32(s3, q3, x3, sq3, vzero, vl, inv_c, args.epsilon);
 
-        const auto st0 = LayerMomentStatsF32(s0, q0, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(x0, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(sq0, vzero, vl)),
-            };
-        });
-        const auto st1 = LayerMomentStatsF32(s1, q1, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(x1, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(sq1, vzero, vl)),
-            };
-        });
-        const auto st2 = LayerMomentStatsF32(s2, q2, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(x2, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(sq2, vzero, vl)),
-            };
-        });
-        const auto st3 = LayerMomentStatsF32(s3, q3, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(x3, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(sq3, vzero, vl)),
-            };
-        });
+        x0 = ApplyNormAffineF32<HasBeta>(x0, st0, vgamma, vbeta, vl);
+        x1 = ApplyNormAffineF32<HasBeta>(x1, st1, vgamma, vbeta, vl);
+        x2 = ApplyNormAffineF32<HasBeta>(x2, st2, vgamma, vbeta, vl);
+        x3 = ApplyNormAffineF32<HasBeta>(x3, st3, vgamma, vbeta, vl);
 
-        x0 = __riscv_vfmul_vf_f32m1(__riscv_vfsub_vf_f32m1(x0, st0.mean, vl), st0.normalizer, vl);
-        x1 = __riscv_vfmul_vf_f32m1(__riscv_vfsub_vf_f32m1(x1, st1.mean, vl), st1.normalizer, vl);
-        x2 = __riscv_vfmul_vf_f32m1(__riscv_vfsub_vf_f32m1(x2, st2.mean, vl), st2.normalizer, vl);
-        x3 = __riscv_vfmul_vf_f32m1(__riscv_vfsub_vf_f32m1(x3, st3.mean, vl), st3.normalizer, vl);
-
-        if constexpr (HasBeta) {
-            x0 = __riscv_vfmadd_vv_f32m1(x0, vgamma, vbeta, vl);
-            x1 = __riscv_vfmadd_vv_f32m1(x1, vgamma, vbeta, vl);
-            x2 = __riscv_vfmadd_vv_f32m1(x2, vgamma, vbeta, vl);
-            x3 = __riscv_vfmadd_vv_f32m1(x3, vgamma, vbeta, vl);
-        } else {
-            x0 = __riscv_vfmul_vv_f32m1(x0, vgamma, vl);
-            x1 = __riscv_vfmul_vv_f32m1(x1, vgamma, vl);
-            x2 = __riscv_vfmul_vv_f32m1(x2, vgamma, vl);
-            x3 = __riscv_vfmul_vv_f32m1(x3, vgamma, vl);
-        }
-
-        __riscv_vse32_v_f32m1(reinterpret_cast<float *>(args.output.Row(row)), x0, vl);
-        __riscv_vse32_v_f32m1(reinterpret_cast<float *>(args.output.Row(row + 1)), x1, vl);
-        __riscv_vse32_v_f32m1(reinterpret_cast<float *>(args.output.Row(row + 2)), x2, vl);
-        __riscv_vse32_v_f32m1(reinterpret_cast<float *>(args.output.Row(row + 3)), x3, vl);
+        StoreF32(reinterpret_cast<float *>(args.output.Row(row)), x0, vl);
+        StoreF32(reinterpret_cast<float *>(args.output.Row(row + 1)), x1, vl);
+        StoreF32(reinterpret_cast<float *>(args.output.Row(row + 2)), x2, vl);
+        StoreF32(reinterpret_cast<float *>(args.output.Row(row + 3)), x3, vl);
     }
     for (; row < args.n; ++row) {
-        vfloat32m1_t x  = __riscv_vle32_v_f32m1(reinterpret_cast<const float *>(args.input.Row(row)), vl);
-        vfloat32m1_t sq = __riscv_vfmul_vv_f32m1(x, x, vl);
-        const float  s  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(x, vzero, vl));
-        const float  q  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m1_f32m1(sq, vzero, vl));
-        const auto st = LayerMomentStatsF32(s, q, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(x, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m1_f32m1(sq, vzero, vl)),
-            };
-        });
-        x             = __riscv_vfmul_vf_f32m1(__riscv_vfsub_vf_f32m1(x, st.mean, vl), st.normalizer, vl);
-        if constexpr (HasBeta) {
-            x = __riscv_vfmadd_vv_f32m1(x, vgamma, vbeta, vl);
-        } else {
-            x = __riscv_vfmul_vv_f32m1(x, vgamma, vl);
-        }
-        __riscv_vse32_v_f32m1(reinterpret_cast<float *>(args.output.Row(row)), x, vl);
-    }
-}
-
-// Strict VLA Tier 2 (c <= VLMAX(e32m2)): 4-row single-pass register-resident
-// Register budget: vg(2) + vb(2) + vzero(1) + x0..x3(8) + sq0..sq3(8) = 21 / 32 regs (0 spills).
-template <bool HasBeta>
-static void LayerNormF32Tier2M2(const NormArgs & args, size_t vl) {
-    const float        inv_c  = 1.0f / static_cast<float>(args.c);
-    const vfloat32m2_t vgamma = __riscv_vle32_v_f32m2(static_cast<const float *>(args.gamma), vl);
-    vfloat32m2_t       vbeta{};
-    if constexpr (HasBeta) {
-        vbeta = __riscv_vle32_v_f32m2(static_cast<const float *>(args.beta), vl);
-    }
-    const vfloat32m1_t vzero = __riscv_vfmv_s_f_f32m1(0.0f, 1);
-
-    int64_t row = 0;
-    for (; row + 3 < args.n; row += 4) {
-        vfloat32m2_t x0 = __riscv_vle32_v_f32m2(reinterpret_cast<const float *>(args.input.Row(row)), vl);
-        vfloat32m2_t x1 = __riscv_vle32_v_f32m2(reinterpret_cast<const float *>(args.input.Row(row + 1)), vl);
-        vfloat32m2_t x2 = __riscv_vle32_v_f32m2(reinterpret_cast<const float *>(args.input.Row(row + 2)), vl);
-        vfloat32m2_t x3 = __riscv_vle32_v_f32m2(reinterpret_cast<const float *>(args.input.Row(row + 3)), vl);
-
-        vfloat32m2_t sq0 = __riscv_vfmul_vv_f32m2(x0, x0, vl);
-        vfloat32m2_t sq1 = __riscv_vfmul_vv_f32m2(x1, x1, vl);
-        vfloat32m2_t sq2 = __riscv_vfmul_vv_f32m2(x2, x2, vl);
-        vfloat32m2_t sq3 = __riscv_vfmul_vv_f32m2(x3, x3, vl);
-
-        const float s0 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(x0, vzero, vl));
-        const float s1 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(x1, vzero, vl));
-        const float s2 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(x2, vzero, vl));
-        const float s3 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(x3, vzero, vl));
-
-        const float q0 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(sq0, vzero, vl));
-        const float q1 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(sq1, vzero, vl));
-        const float q2 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(sq2, vzero, vl));
-        const float q3 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(sq3, vzero, vl));
-
-        const auto st0 = LayerMomentStatsF32(s0, q0, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(x0, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(sq0, vzero, vl)),
-            };
-        });
-        const auto st1 = LayerMomentStatsF32(s1, q1, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(x1, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(sq1, vzero, vl)),
-            };
-        });
-        const auto st2 = LayerMomentStatsF32(s2, q2, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(x2, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(sq2, vzero, vl)),
-            };
-        });
-        const auto st3 = LayerMomentStatsF32(s3, q3, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(x3, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(sq3, vzero, vl)),
-            };
-        });
-
-        x0 = __riscv_vfmul_vf_f32m2(__riscv_vfsub_vf_f32m2(x0, st0.mean, vl), st0.normalizer, vl);
-        x1 = __riscv_vfmul_vf_f32m2(__riscv_vfsub_vf_f32m2(x1, st1.mean, vl), st1.normalizer, vl);
-        x2 = __riscv_vfmul_vf_f32m2(__riscv_vfsub_vf_f32m2(x2, st2.mean, vl), st2.normalizer, vl);
-        x3 = __riscv_vfmul_vf_f32m2(__riscv_vfsub_vf_f32m2(x3, st3.mean, vl), st3.normalizer, vl);
-
-        if constexpr (HasBeta) {
-            x0 = __riscv_vfmadd_vv_f32m2(x0, vgamma, vbeta, vl);
-            x1 = __riscv_vfmadd_vv_f32m2(x1, vgamma, vbeta, vl);
-            x2 = __riscv_vfmadd_vv_f32m2(x2, vgamma, vbeta, vl);
-            x3 = __riscv_vfmadd_vv_f32m2(x3, vgamma, vbeta, vl);
-        } else {
-            x0 = __riscv_vfmul_vv_f32m2(x0, vgamma, vl);
-            x1 = __riscv_vfmul_vv_f32m2(x1, vgamma, vl);
-            x2 = __riscv_vfmul_vv_f32m2(x2, vgamma, vl);
-            x3 = __riscv_vfmul_vv_f32m2(x3, vgamma, vl);
-        }
-
-        __riscv_vse32_v_f32m2(reinterpret_cast<float *>(args.output.Row(row)), x0, vl);
-        __riscv_vse32_v_f32m2(reinterpret_cast<float *>(args.output.Row(row + 1)), x1, vl);
-        __riscv_vse32_v_f32m2(reinterpret_cast<float *>(args.output.Row(row + 2)), x2, vl);
-        __riscv_vse32_v_f32m2(reinterpret_cast<float *>(args.output.Row(row + 3)), x3, vl);
-    }
-    for (; row < args.n; ++row) {
-        vfloat32m2_t x  = __riscv_vle32_v_f32m2(reinterpret_cast<const float *>(args.input.Row(row)), vl);
-        vfloat32m2_t sq = __riscv_vfmul_vv_f32m2(x, x, vl);
-        const float  s  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(x, vzero, vl));
-        const float  q  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m2_f32m1(sq, vzero, vl));
-        const auto st = LayerMomentStatsF32(s, q, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(x, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m2_f32m1(sq, vzero, vl)),
-            };
-        });
-        x             = __riscv_vfmul_vf_f32m2(__riscv_vfsub_vf_f32m2(x, st.mean, vl), st.normalizer, vl);
-        if constexpr (HasBeta) {
-            x = __riscv_vfmadd_vv_f32m2(x, vgamma, vbeta, vl);
-        } else {
-            x = __riscv_vfmul_vv_f32m2(x, vgamma, vl);
-        }
-        __riscv_vse32_v_f32m2(reinterpret_cast<float *>(args.output.Row(row)), x, vl);
+        auto        x  = LoadF32<Lmul>(reinterpret_cast<const float *>(args.input.Row(row)), vl);
+        auto        sq = SquareF32(x, vl);
+        const float s  = ReduceUSumF32(x, vzero, vl);
+        const float q  = ReduceUSumF32(sq, vzero, vl);
+        const auto  st = LayerMomentStatsF32(s, q, x, sq, vzero, vl, inv_c, args.epsilon);
+        x              = ApplyNormAffineF32<HasBeta>(x, st, vgamma, vbeta, vl);
+        StoreF32(reinterpret_cast<float *>(args.output.Row(row)), x, vl);
     }
 }
 
@@ -403,70 +334,42 @@ static void LayerNormF32Tier2M2(const NormArgs & args, size_t vl) {
 template <bool HasBeta>
 static void LayerNormF32Tier3M4(const NormArgs & args, size_t vl) {
     const float        inv_c  = 1.0f / static_cast<float>(args.c);
-    const vfloat32m4_t vgamma = __riscv_vle32_v_f32m4(static_cast<const float *>(args.gamma), vl);
-    vfloat32m4_t       vbeta{};
+    const vfloat32m4_t vgamma = LoadF32<4>(static_cast<const float *>(args.gamma), vl);
+    vfloat32m4_t       vbeta  = vgamma;
     if constexpr (HasBeta) {
-        vbeta = __riscv_vle32_v_f32m4(static_cast<const float *>(args.beta), vl);
+        vbeta = LoadF32<4>(static_cast<const float *>(args.beta), vl);
     }
     const vfloat32m1_t vzero = __riscv_vfmv_s_f_f32m1(0.0f, 1);
 
     int64_t row = 0;
     for (; row + 1 < args.n; row += 2) {
-        vfloat32m4_t x0  = __riscv_vle32_v_f32m4(reinterpret_cast<const float *>(args.input.Row(row)), vl);
-        vfloat32m4_t x1  = __riscv_vle32_v_f32m4(reinterpret_cast<const float *>(args.input.Row(row + 1)), vl);
-        vfloat32m4_t sq0 = __riscv_vfmul_vv_f32m4(x0, x0, vl);
-        vfloat32m4_t sq1 = __riscv_vfmul_vv_f32m4(x1, x1, vl);
+        vfloat32m4_t x0  = LoadF32<4>(reinterpret_cast<const float *>(args.input.Row(row)), vl);
+        vfloat32m4_t x1  = LoadF32<4>(reinterpret_cast<const float *>(args.input.Row(row + 1)), vl);
+        vfloat32m4_t sq0 = SquareF32(x0, vl);
+        vfloat32m4_t sq1 = SquareF32(x1, vl);
 
-        const float s0 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(x0, vzero, vl));
-        const float s1 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(x1, vzero, vl));
-        const float q0 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(sq0, vzero, vl));
-        const float q1 = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(sq1, vzero, vl));
+        const float s0 = ReduceUSumF32(x0, vzero, vl);
+        const float s1 = ReduceUSumF32(x1, vzero, vl);
+        const float q0 = ReduceUSumF32(sq0, vzero, vl);
+        const float q1 = ReduceUSumF32(sq1, vzero, vl);
 
-        const auto st0 = LayerMomentStatsF32(s0, q0, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(x0, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(sq0, vzero, vl)),
-            };
-        });
-        const auto st1 = LayerMomentStatsF32(s1, q1, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(x1, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(sq1, vzero, vl)),
-            };
-        });
+        const auto st0 = LayerMomentStatsF32(s0, q0, x0, sq0, vzero, vl, inv_c, args.epsilon);
+        const auto st1 = LayerMomentStatsF32(s1, q1, x1, sq1, vzero, vl, inv_c, args.epsilon);
 
-        x0 = __riscv_vfmul_vf_f32m4(__riscv_vfsub_vf_f32m4(x0, st0.mean, vl), st0.normalizer, vl);
-        x1 = __riscv_vfmul_vf_f32m4(__riscv_vfsub_vf_f32m4(x1, st1.mean, vl), st1.normalizer, vl);
+        x0 = ApplyNormAffineF32<HasBeta>(x0, st0, vgamma, vbeta, vl);
+        x1 = ApplyNormAffineF32<HasBeta>(x1, st1, vgamma, vbeta, vl);
 
-        if constexpr (HasBeta) {
-            x0 = __riscv_vfmadd_vv_f32m4(x0, vgamma, vbeta, vl);
-            x1 = __riscv_vfmadd_vv_f32m4(x1, vgamma, vbeta, vl);
-        } else {
-            x0 = __riscv_vfmul_vv_f32m4(x0, vgamma, vl);
-            x1 = __riscv_vfmul_vv_f32m4(x1, vgamma, vl);
-        }
-
-        __riscv_vse32_v_f32m4(reinterpret_cast<float *>(args.output.Row(row)), x0, vl);
-        __riscv_vse32_v_f32m4(reinterpret_cast<float *>(args.output.Row(row + 1)), x1, vl);
+        StoreF32(reinterpret_cast<float *>(args.output.Row(row)), x0, vl);
+        StoreF32(reinterpret_cast<float *>(args.output.Row(row + 1)), x1, vl);
     }
     if (row < args.n) {
-        vfloat32m4_t x  = __riscv_vle32_v_f32m4(reinterpret_cast<const float *>(args.input.Row(row)), vl);
-        vfloat32m4_t sq = __riscv_vfmul_vv_f32m4(x, x, vl);
-        const float  s  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(x, vzero, vl));
-        const float  q  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(sq, vzero, vl));
-        const auto st = LayerMomentStatsF32(s, q, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(x, vzero, vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(sq, vzero, vl)),
-            };
-        });
-        x             = __riscv_vfmul_vf_f32m4(__riscv_vfsub_vf_f32m4(x, st.mean, vl), st.normalizer, vl);
-        if constexpr (HasBeta) {
-            x = __riscv_vfmadd_vv_f32m4(x, vgamma, vbeta, vl);
-        } else {
-            x = __riscv_vfmul_vv_f32m4(x, vgamma, vl);
-        }
-        __riscv_vse32_v_f32m4(reinterpret_cast<float *>(args.output.Row(row)), x, vl);
+        vfloat32m4_t x  = LoadF32<4>(reinterpret_cast<const float *>(args.input.Row(row)), vl);
+        vfloat32m4_t sq = SquareF32(x, vl);
+        const float  s  = ReduceUSumF32(x, vzero, vl);
+        const float  q  = ReduceUSumF32(sq, vzero, vl);
+        const auto   st = LayerMomentStatsF32(s, q, x, sq, vzero, vl, inv_c, args.epsilon);
+        x               = ApplyNormAffineF32<HasBeta>(x, st, vgamma, vbeta, vl);
+        StoreF32(reinterpret_cast<float *>(args.output.Row(row)), x, vl);
     }
 }
 
@@ -492,46 +395,32 @@ static void LayerNormF32Tier4Wide(const NormArgs & args) {
         vfloat32m4_t sq1  = sum0;
         for (int64_t ci = 0; ci < args.c;) {
             const size_t vl = __riscv_vsetvl_e32m4(static_cast<size_t>(args.c - ci));
-            vfloat32m4_t x0 = __riscv_vle32_v_f32m4(in0 + ci, vl);
-            vfloat32m4_t x1 = __riscv_vle32_v_f32m4(in1 + ci, vl);
+            vfloat32m4_t x0 = LoadF32<4>(in0 + ci, vl);
+            vfloat32m4_t x1 = LoadF32<4>(in1 + ci, vl);
             sum0            = __riscv_vfadd_vv_f32m4_tu(sum0, sum0, x0, vl);
             sq0             = __riscv_vfmacc_vv_f32m4_tu(sq0, x0, x0, vl);
             sum1            = __riscv_vfadd_vv_f32m4_tu(sum1, sum1, x1, vl);
             sq1             = __riscv_vfmacc_vv_f32m4_tu(sq1, x1, x1, vl);
             ci += static_cast<int64_t>(vl);
         }
-        const float s0  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(sum0, vzero, max_vl));
-        const float q0  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(sq0, vzero, max_vl));
-        const float s1  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(sum1, vzero, max_vl));
-        const float q1  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(sq1, vzero, max_vl));
-        const auto  st0 = LayerMomentStatsF32(s0, q0, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(sum0, vzero, max_vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(sq0, vzero, max_vl)),
-            };
-        });
-        const auto  st1 = LayerMomentStatsF32(s1, q1, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(sum1, vzero, max_vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(sq1, vzero, max_vl)),
-            };
-        });
+        const float s0  = ReduceUSumF32(sum0, vzero, max_vl);
+        const float q0  = ReduceUSumF32(sq0, vzero, max_vl);
+        const float s1  = ReduceUSumF32(sum1, vzero, max_vl);
+        const float q1  = ReduceUSumF32(sq1, vzero, max_vl);
+        const auto  st0 = LayerMomentStatsF32(s0, q0, sum0, sq0, vzero, max_vl, inv_c, args.epsilon);
+        const auto  st1 = LayerMomentStatsF32(s1, q1, sum1, sq1, vzero, max_vl, inv_c, args.epsilon);
 
         for (int64_t ci = 0; ci < args.c;) {
             const size_t vl = __riscv_vsetvl_e32m4(static_cast<size_t>(args.c - ci));
-            vfloat32m4_t vg = __riscv_vle32_v_f32m4(gamma + ci, vl);
-            vfloat32m4_t y0 = __riscv_vfmul_vf_f32m4(__riscv_vfsub_vf_f32m4(__riscv_vle32_v_f32m4(in0 + ci, vl), st0.mean, vl), st0.normalizer, vl);
-            vfloat32m4_t y1 = __riscv_vfmul_vf_f32m4(__riscv_vfsub_vf_f32m4(__riscv_vle32_v_f32m4(in1 + ci, vl), st1.mean, vl), st1.normalizer, vl);
+            vfloat32m4_t vg = LoadF32<4>(gamma + ci, vl);
+            vfloat32m4_t vb = vg;
             if constexpr (HasBeta) {
-                vfloat32m4_t vb = __riscv_vle32_v_f32m4(beta + ci, vl);
-                y0              = __riscv_vfmadd_vv_f32m4(y0, vg, vb, vl);
-                y1              = __riscv_vfmadd_vv_f32m4(y1, vg, vb, vl);
-            } else {
-                y0 = __riscv_vfmul_vv_f32m4(y0, vg, vl);
-                y1 = __riscv_vfmul_vv_f32m4(y1, vg, vl);
+                vb = LoadF32<4>(beta + ci, vl);
             }
-            __riscv_vse32_v_f32m4(out0 + ci, y0, vl);
-            __riscv_vse32_v_f32m4(out1 + ci, y1, vl);
+            vfloat32m4_t y0 = ApplyNormAffineF32<HasBeta>(LoadF32<4>(in0 + ci, vl), st0, vg, vb, vl);
+            vfloat32m4_t y1 = ApplyNormAffineF32<HasBeta>(LoadF32<4>(in1 + ci, vl), st1, vg, vb, vl);
+            StoreF32(out0 + ci, y0, vl);
+            StoreF32(out1 + ci, y1, vl);
             ci += static_cast<int64_t>(vl);
         }
     }
@@ -542,30 +431,23 @@ static void LayerNormF32Tier4Wide(const NormArgs & args) {
         vfloat32m4_t sq0  = sum0;
         for (int64_t ci = 0; ci < args.c;) {
             const size_t vl = __riscv_vsetvl_e32m4(static_cast<size_t>(args.c - ci));
-            vfloat32m4_t x0 = __riscv_vle32_v_f32m4(in0 + ci, vl);
+            vfloat32m4_t x0 = LoadF32<4>(in0 + ci, vl);
             sum0            = __riscv_vfadd_vv_f32m4_tu(sum0, sum0, x0, vl);
             sq0             = __riscv_vfmacc_vv_f32m4_tu(sq0, x0, x0, vl);
             ci += static_cast<int64_t>(vl);
         }
-        const float s0  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(sum0, vzero, max_vl));
-        const float q0  = __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredusum_vs_f32m4_f32m1(sq0, vzero, max_vl));
-        const auto  st0 = LayerMomentStatsF32(s0, q0, inv_c, args.epsilon, [&]() -> LayerMomentsF32 {
-            return {
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(sum0, vzero, max_vl)),
-                __riscv_vfmv_f_s_f32m1_f32(__riscv_vfredosum_vs_f32m4_f32m1(sq0, vzero, max_vl)),
-            };
-        });
+        const float s0  = ReduceUSumF32(sum0, vzero, max_vl);
+        const float q0  = ReduceUSumF32(sq0, vzero, max_vl);
+        const auto  st0 = LayerMomentStatsF32(s0, q0, sum0, sq0, vzero, max_vl, inv_c, args.epsilon);
         for (int64_t ci = 0; ci < args.c;) {
             const size_t vl = __riscv_vsetvl_e32m4(static_cast<size_t>(args.c - ci));
-            vfloat32m4_t vg = __riscv_vle32_v_f32m4(gamma + ci, vl);
-            vfloat32m4_t y0 = __riscv_vfmul_vf_f32m4(__riscv_vfsub_vf_f32m4(__riscv_vle32_v_f32m4(in0 + ci, vl), st0.mean, vl), st0.normalizer, vl);
+            vfloat32m4_t vg = LoadF32<4>(gamma + ci, vl);
+            vfloat32m4_t vb = vg;
             if constexpr (HasBeta) {
-                vfloat32m4_t vb = __riscv_vle32_v_f32m4(beta + ci, vl);
-                y0              = __riscv_vfmadd_vv_f32m4(y0, vg, vb, vl);
-            } else {
-                y0 = __riscv_vfmul_vv_f32m4(y0, vg, vl);
+                vb = LoadF32<4>(beta + ci, vl);
             }
-            __riscv_vse32_v_f32m4(out0 + ci, y0, vl);
+            vfloat32m4_t y0 = ApplyNormAffineF32<HasBeta>(LoadF32<4>(in0 + ci, vl), st0, vg, vb, vl);
+            StoreF32(out0 + ci, y0, vl);
             ci += static_cast<int64_t>(vl);
         }
     }
@@ -583,12 +465,12 @@ static void RunLayerNormF32Contiguous(const NormArgs & args) {
 
     if (c <= vlmax_m1) {
         const size_t vl = __riscv_vsetvl_e32m1(c);
-        if (has_beta) LayerNormF32Tier1M1<true>(args, vl);
-        else          LayerNormF32Tier1M1<false>(args, vl);
+        if (has_beta) LayerNormF32Resident4Row<1, true>(args, vl);
+        else          LayerNormF32Resident4Row<1, false>(args, vl);
     } else if (c <= vlmax_m2) {
         const size_t vl = __riscv_vsetvl_e32m2(c);
-        if (has_beta) LayerNormF32Tier2M2<true>(args, vl);
-        else          LayerNormF32Tier2M2<false>(args, vl);
+        if (has_beta) LayerNormF32Resident4Row<2, true>(args, vl);
+        else          LayerNormF32Resident4Row<2, false>(args, vl);
     } else if (c <= vlmax_m4) {
         const size_t vl = __riscv_vsetvl_e32m4(c);
         if (has_beta) LayerNormF32Tier3M4<true>(args, vl);
